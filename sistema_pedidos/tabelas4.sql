@@ -1,0 +1,95 @@
+-- 1) Juntar as tabelas FONE_CLIENTE e FONE_VENDEDOR em uma única tabela,
+-- relacionando-a com CLIENTE e VENDEDOR. Criar as regras de integridade básica
+-- necessárias para garantir a qualidade dos dados. A nova tabela se chamará FONE,
+-- com as colunas CODIGO_CLI, MATRICULA_VEN, NUMERO. Quando a coluna
+-- CODIGO_CLI estiver preenchida a MATRICULA_VEN estará vazia e vice-versa.
+
+CREATE TABLE FONE (
+    CODIGO_CLI    NUMBER,
+    MATRICULA_VEN NUMBER,
+    NUMERO        VARCHAR2(20) NOT NULL,
+
+    CONSTRAINT FONE_CLIENTE_FK FOREIGN KEY (CODIGO_CLI)
+        REFERENCES CLIENTE (CODIGO),
+    CONSTRAINT FONE_VENDEDOR_FK FOREIGN KEY (MATRICULA_VEN)
+        REFERENCES VENDEDOR (MATRICULA),
+
+    CONSTRAINT FONE_EXCLUSIVO_CK CHECK (
+        (CODIGO_CLI IS NOT NULL AND MATRICULA_VEN IS NULL) OR
+        (CODIGO_CLI IS NULL AND MATRICULA_VEN IS NOT NULL)
+    ),
+
+    CONSTRAINT FONE_UNICO_UK UNIQUE (CODIGO_CLI, MATRICULA_VEN, NUMERO)
+);
+
+
+
+-- 2) Faça uma query única (consulta com inserção) para a carga dos dados que estão nas
+-- tabelas FONE_CLIENTE e FONE_VENDEDOR na tabela criada FONE.
+
+INSERT INTO FONE (CODIGO_CLI, MATRICULA_VEN, NUMERO)
+SELECT CODIGO_CLI, NULL AS MATRICULA_VEN, NUMERO
+FROM FONE_CLIENTE
+UNION ALL
+SELECT NULL AS CODIGO_CLI, MATRICULA_VEN, NUMERO
+FROM FONE_VENDEDOR;
+
+COMMIT;
+
+
+
+-- 3) Após a carga inicial dos dados da tabela FONE, a mesma será mantida por intermédio
+-- das inserções, alterações e exclusões realizadas nas tabelas originais,
+-- FONE_CLIENTE e FONE_VENDEDOR. Crie os objetos de banco de dados para esta
+-- manutenção (sequencias, triggers, function, etc).
+
+CREATE OR REPLACE TRIGGER TRG_SYNC_FONE_CLIENTE
+AFTER INSERT OR UPDATE OR DELETE ON FONE_CLIENTE
+FOR EACH ROW
+BEGIN
+    IF INSERTING THEN
+        INSERT INTO FONE (CODIGO_CLI, MATRICULA_VEN, NUMERO)
+        VALUES (:NEW.CODIGO_CLI, NULL, :NEW.NUMERO);
+
+    ELSIF UPDATING THEN
+        UPDATE FONE
+        SET CODIGO_CLI = :NEW.CODIGO_CLI,
+            NUMERO     = :NEW.NUMERO
+        WHERE CODIGO_CLI = :OLD.CODIGO_CLI
+          AND NUMERO     = :OLD.NUMERO
+          AND MATRICULA_VEN IS NULL;
+
+    ELSIF DELETING THEN
+        DELETE FROM FONE
+        WHERE CODIGO_CLI = :OLD.CODIGO_CLI
+          AND NUMERO     = :OLD.NUMERO
+          AND MATRICULA_VEN IS NULL;
+    END IF;
+END;
+/
+
+
+CREATE OR REPLACE TRIGGER TRG_SYNC_FONE_VENDEDOR
+AFTER INSERT OR UPDATE OR DELETE ON FONE_VENDEDOR
+FOR EACH ROW
+BEGIN
+    IF INSERTING THEN
+        INSERT INTO FONE (CODIGO_CLI, MATRICULA_VEN, NUMERO)
+        VALUES (NULL, :NEW.MATRICULA_VEN, :NEW.NUMERO);
+
+    ELSIF UPDATING THEN
+        UPDATE FONE
+        SET MATRICULA_VEN = :NEW.MATRICULA_VEN,
+            NUMERO        = :NEW.NUMERO
+        WHERE MATRICULA_VEN = :OLD.MATRICULA_VEN
+          AND NUMERO        = :OLD.NUMERO
+          AND CODIGO_CLI IS NULL;
+
+    ELSIF DELETING THEN
+        DELETE FROM FONE
+        WHERE MATRICULA_VEN = :OLD.MATRICULA_VEN
+          AND NUMERO        = :OLD.NUMERO
+          AND CODIGO_CLI IS NULL;
+    END IF;
+END;
+/
